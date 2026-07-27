@@ -14,7 +14,7 @@ fn main() {
         ),
         (
             "pie".into(),
-            vec![Fragments(vec![
+            vec![Fragments::new(vec![
                 Fragment::Key("fruit".into()),
                 Fragment::Fixed(" pie".into()),
             ])],
@@ -37,14 +37,14 @@ fn main() {
         (
             "origin".into(),
             vec![
-                Fragments(vec![
+                Fragments::new(vec![
                     Fragment::Key("person".into()),
                     Fragment::Key("feeling".into()),
                     Fragment::Key("pie".into()),
                     Fragment::Fixed(" and ".into()),
                     Fragment::Key("pie".into()),
                 ]),
-                Fragments(vec![
+                Fragments::new(vec![
                     Fragment::Key("person".into()),
                     Fragment::Key("feeling".into()),
                     Fragment::Fixed("cake".into()),
@@ -56,7 +56,7 @@ fn main() {
     ]);
     let mut ctx: BasicSubContext<String, Fragments> = BasicSubContext::new(s);
     let mut r = rng();
-    let start = Fragments(vec![Fragment::Key("origin".into())]);
+    let start = Fragments::new(vec![Fragment::Key("origin".into())]);
     let subbed = sub_until_fixed(start, &mut r, &mut ctx);
     println!("{}", subbed.as_string());
 }

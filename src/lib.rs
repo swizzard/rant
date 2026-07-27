@@ -1,6 +1,17 @@
 use rand::{Rng, seq::IndexedRandom};
 use std::collections::HashMap;
 use std::hash::Hash;
+use thiserror::Error;
+
+mod parser;
+
+#[derive(Error, Debug, PartialEq)]
+pub enum RantError {
+    #[error("error parsing {found}, expected {expected}")]
+    ParseError { found: String, expected: String },
+    #[error("key {key} not found")]
+    KeyNotFoundError { key: String },
+}
 
 pub trait SubContext {
     type Key: Eq + Hash + ?Sized;
@@ -110,8 +121,30 @@ impl Fragment {
     pub fn as_string(&self) -> String {
         match self {
             Fragment::Fixed(s) => s.clone(),
-            Fragment::Key(k) => k.clone(),
+            Fragment::Key(k) => format!("#{}#", k),
         }
+    }
+    pub fn new_fixed(fixed_str: String) -> Self {
+        Self::Fixed(fixed_str)
+    }
+    pub fn new_key(key_str: String) -> Result<Self, RantError> {
+        if key_str.starts_with("#") && key_str.ends_with("#") && key_str.len() > 2 {
+            let stripped = key_str
+                .strip_prefix("#")
+                .and_then(|s| s.strip_suffix("#"))
+                .unwrap()
+                .into();
+            Ok(Self::Key(stripped))
+        } else {
+            let expected = format!("#{}#", key_str);
+            Err(RantError::ParseError {
+                found: key_str,
+                expected,
+            })
+        }
+    }
+    pub(crate) fn new_key_unchecked(key_str: String) -> Self {
+        Self::Key(key_str)
     }
 }
 
@@ -137,9 +170,12 @@ impl PartialEq for Fragment {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Fragments(pub Vec<Fragment>);
+pub struct Fragments(Vec<Fragment>);
 
 impl Fragments {
+    pub fn new(fragments: Vec<Fragment>) -> Self {
+        Self(fragments)
+    }
     pub fn is_fixed(&self) -> bool {
         self.0.iter().all(|v| v.is_fixed())
     }
