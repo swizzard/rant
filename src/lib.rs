@@ -84,7 +84,11 @@ where
     }
 }
 
-impl<K, O> SubContext for TrackingSubContext<K, O> where K: Eq + Hash + Clone, O: Clone {
+impl<K, O> SubContext for TrackingSubContext<K, O>
+where
+    K: Eq + Hash + Clone,
+    O: Clone,
+{
     type Key = K;
     type Output = O;
 
@@ -171,10 +175,39 @@ impl Fragments {
     }
     pub fn as_string(&self) -> String {
         let mut s = String::new();
-        for frag in self.0.iter() {
-            s.push_str(&frag.as_string())
-        }
+        self.write_to(&mut s, None).unwrap();
         s
+    }
+    pub fn as_string_sep(&self, sep: &'static str) -> String {
+        let mut s = String::new();
+        self.write_to(&mut s, Some(sep)).unwrap();
+        s
+    }
+    pub fn write_to<W: std::fmt::Write>(
+        &self,
+        out: &mut W,
+        sep: Option<&'static str>,
+    ) -> std::fmt::Result {
+        if let Some(sep) = sep {
+            let l = self.0.len();
+            for (ix, fragment) in self.0.iter().enumerate() {
+                match fragment {
+                    Fragment::Fixed(s) => out.write_str(s.as_str())?,
+                    Fragment::Key(k) => out.write_str(k.as_str())?,
+                };
+                if ix + 1 < l {
+                    out.write_str(sep)?;
+                }
+            }
+        } else {
+            for fragment in self.0.iter() {
+                match fragment {
+                    Fragment::Fixed(s) => out.write_str(s.as_str())?,
+                    Fragment::Key(k) => out.write_str(k.as_str())?,
+                };
+            }
+        }
+        std::fmt::Result::Ok(())
     }
 }
 
@@ -230,7 +263,7 @@ mod tests {
         fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
             Ok(self.next_val() as u64)
         }
-        fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+        fn try_fill_bytes(&mut self, _dst: &mut [u8]) -> Result<(), Self::Error> {
             unimplemented!()
         }
     }
@@ -338,5 +371,17 @@ mod tests {
         let subbed2 = sub_until_fixed(start2, &mut rng, &mut ctx);
         let actual2 = subbed2.as_string();
         assert_eq!(expected2, actual2);
+    }
+
+    #[test]
+    pub fn test_sep() {
+        let frags = Fragments(vec![
+            Fragment::Fixed("i".into()),
+            Fragment::Fixed("love".into()),
+            Fragment::Fixed("you".into()),
+        ]);
+        let expected = String::from("i love you");
+        let actual = frags.as_string_sep(" ");
+        assert_eq!(expected, actual);
     }
 }
