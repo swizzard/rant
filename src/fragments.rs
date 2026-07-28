@@ -27,22 +27,6 @@ impl Fragment {
     pub fn new_fixed(fixed_str: String) -> Self {
         Self::Fixed(fixed_str)
     }
-    pub fn new_key(key_str: String) -> Result<Self, RantError> {
-        if key_str.starts_with("#") && key_str.ends_with("#") && key_str.len() > 2 {
-            let stripped = key_str
-                .strip_prefix("#")
-                .and_then(|s| s.strip_suffix("#"))
-                .unwrap()
-                .into();
-            Ok(Self::Key(stripped))
-        } else {
-            let expected = format!("#{}#", key_str);
-            Err(RantError::ParseError {
-                found: key_str,
-                expected,
-            })
-        }
-    }
     pub(crate) fn new_key_unchecked(key_str: String) -> Self {
         Self::Key(key_str)
     }
@@ -138,5 +122,54 @@ impl Fragments {
             .filter(|f| !f.is_fixed())
             .map(Fragment::raw_key)
             .collect()
+    }
+}
+
+pub trait FragmentModifier {
+    type ModKey: Clone + std::fmt::Display + Eq + Hash;
+
+    fn modify(&self, modifier: &Self::ModKey, input: Fragment) -> Result<Fragment, RantError>;
+    fn valid_modifier(modifier: &Self::ModKey) -> bool;
+    fn format_key(modifier: &Option<Self::ModKey>, input: &str) -> Result<String, RantError>;
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum ModifiedFragment<M: FragmentModifier> {
+    Fixed(String),
+    Key {
+        modifier: Option<M::ModKey>,
+        key: String,
+    },
+}
+
+impl<M: FragmentModifier> ModifiedFragment<M> {
+    pub fn is_fixed(&self) -> bool {
+        matches!(&self, &Self::Fixed(_))
+    }
+    pub fn as_string(&self) -> String {
+        match self {
+            Self::Fixed(s) => s.clone(),
+            Self::Key { modifier, key } => M::format_key(modifier, key).unwrap(),
+        }
+    }
+    pub(crate) fn raw_key(&self) -> String {
+        if let ModifiedFragment::Key { key, .. } = self {
+            key.clone()
+        } else {
+            panic!("raw_key called on fixed ModifiedFragment")
+        }
+    }
+    pub(crate) fn raw_modifier(&self) -> Option<M::ModKey> {
+        if let ModifiedFragment::Key { modifier, .. } = self {
+            modifier.clone()
+        } else {
+            panic!("raw_modifier called on fixed ModifiedFragment")
+        }
+    }
+    pub fn new_fixed(fixed_str: String) -> Self {
+        Self::Fixed(fixed_str)
+    }
+    pub(crate) fn new_key(key: String, modifier: Option<M::ModKey>) -> Self {
+        Self::Key { key, modifier }
     }
 }

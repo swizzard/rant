@@ -15,6 +15,8 @@ pub enum RantError {
     ParseError { found: String, expected: String },
     #[error("key {key} not found")]
     KeyNotFoundError { key: String },
+    #[error("modifier {modifier} not found")]
+    ModifierNotFoundError { modifier: String },
 }
 
 impl Fragments {
