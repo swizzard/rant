@@ -227,11 +227,11 @@ mod tests {
             (
                 "dessert".into(),
                 vec![
-                    Fragments(vec![
+                    Fragments::new(vec![
                         Fragment::new_key_unchecked("fruit".into()),
                         Fragment::new_fixed("pie".into()),
                     ]),
-                    Fragments(vec![
+                    Fragments::new(vec![
                         Fragment::new_fixed("chopped".into()),
                         Fragment::new_key_unchecked("fruit".into()),
                     ]),
