@@ -22,25 +22,38 @@ pub trait SubContext {
         R: Rng;
 }
 
-#[derive(Debug, Clone)]
-pub struct BasicSubContext<K, O> {
+#[derive(Debug, Clone, PartialEq)]
+pub struct BasicSubContext<K, O>
+where
+    K: Eq + Hash,
+    O: Clone,
+{
     subs: HashMap<K, Vec<O>>,
 }
 
-impl<K, Ou> BasicSubContext<K, Ou>
+impl<K, O> BasicSubContext<K, O>
 where
     K: Eq + Hash,
-    Ou: Clone,
+    O: Clone,
 {
-    pub fn new(subs: HashMap<K, Vec<Ou>>) -> Self {
+    pub fn new(subs: HashMap<K, Vec<O>>) -> Self {
         Self { subs }
     }
-    fn sub<R: Rng>(&self, rng: &mut R, key: &K) -> Option<Ou> {
+    fn sub<R: Rng>(&self, rng: &mut R, key: &K) -> Option<O> {
         self.subs
             .get(key)
             .map(|v| v.choose(rng))
             .flatten()
             .map(|s| s.clone())
+    }
+}
+
+impl BasicSubContext<String, Fragments> {
+    pub fn from_grammar(Grammar(g): Grammar) -> Self {
+        Self::new(g)
+    }
+    pub fn grammar(&self) -> Grammar {
+        Grammar(self.subs.clone())
     }
 }
 
@@ -57,8 +70,12 @@ where
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct TrackingSubContext<K, O> {
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackingSubContext<K, O>
+where
+    K: Eq + Hash,
+    O: Clone,
+{
     subs: HashMap<K, Vec<O>>,
     seen: HashMap<K, O>,
 }
@@ -95,6 +112,15 @@ where
     }
 }
 
+impl TrackingSubContext<String, Fragments> {
+    pub fn from_grammar(Grammar(g): Grammar) -> Self {
+        Self::new(g)
+    }
+    pub fn grammar(&self) -> Grammar {
+        Grammar(self.subs.clone())
+    }
+}
+
 impl<K, O> SubContext for TrackingSubContext<K, O>
 where
     K: Eq + Hash + Clone,
@@ -108,7 +134,7 @@ where
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Eq, Hash)]
 pub enum Fragment {
     Fixed(String),
     Key(String),
@@ -122,6 +148,13 @@ impl Fragment {
         match self {
             Fragment::Fixed(s) => s.clone(),
             Fragment::Key(k) => format!("#{}#", k),
+        }
+    }
+    pub(crate) fn raw_key(&self) -> String {
+        if let Fragment::Key(s) = self {
+            s.clone()
+        } else {
+            panic!("raw_key called on fixed fragment")
         }
     }
     pub fn new_fixed(fixed_str: String) -> Self {
@@ -245,7 +278,17 @@ impl Fragments {
         }
         std::fmt::Result::Ok(())
     }
+    pub(crate) fn keys(&self) -> Vec<String> {
+        self.0
+            .iter()
+            .filter(|f| !f.is_fixed())
+            .map(Fragment::raw_key)
+            .collect()
+    }
 }
+
+#[derive(Debug, Clone)]
+pub struct Grammar(HashMap<String, Vec<Fragments>>);
 
 pub fn sub_until_fixed<R, S>(f: Fragments, rng: &mut R, ctx: &mut S) -> Fragments
 where
