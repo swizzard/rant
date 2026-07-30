@@ -1,7 +1,10 @@
 use crate::RantError;
-use std::hash::Hash;
+use std::{
+    fmt::{self, Display, Formatter},
+    hash::Hash,
+};
 
-#[derive(Debug, Clone, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Fragment {
     Fixed(String),
     Key(String),
@@ -32,23 +35,11 @@ impl Fragment {
     }
 }
 
-impl PartialEq for Fragment {
-    fn eq(&self, other: &Self) -> bool {
+impl Display for Fragment {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result<(), fmt::Error> {
         match self {
-            Self::Fixed(s) => {
-                if let Self::Fixed(o) = other {
-                    s == o
-                } else {
-                    false
-                }
-            }
-            Self::Key(k) => {
-                if let Self::Key(o) = other {
-                    k == o
-                } else {
-                    false
-                }
-            }
+            Self::Fixed(s) => f.write_str(s.as_str()),
+            Self::Key(k) => f.write_fmt(format_args!("#{}#", k)),
         }
     }
 }
@@ -98,20 +89,14 @@ impl Fragments {
         if let Some(sep) = sep {
             let l = self.0.len();
             for (ix, fragment) in self.0.iter().enumerate() {
-                match fragment {
-                    Fragment::Fixed(s) => out.write_str(s.as_str())?,
-                    Fragment::Key(k) => out.write_str(k.as_str())?,
-                };
+                out.write_fmt(format_args!("{}", fragment))?;
                 if ix + 1 < l {
                     out.write_str(sep)?;
                 }
             }
         } else {
             for fragment in self.0.iter() {
-                match fragment {
-                    Fragment::Fixed(s) => out.write_str(s.as_str())?,
-                    Fragment::Key(k) => out.write_str(k.as_str())?,
-                };
+                out.write_fmt(format_args!("{}", fragment))?;
             }
         }
         std::fmt::Result::Ok(())
@@ -125,15 +110,27 @@ impl Fragments {
     }
 }
 
-pub trait FragmentModifier {
-    type ModKey: Clone + std::fmt::Display + Eq + Hash;
+pub trait FragmentModifier: fmt::Debug {
+    type ModKey: Clone + fmt::Debug + Display + Eq + Hash;
 
-    fn modify(&self, modifier: &Self::ModKey, input: Fragment) -> Result<Fragment, RantError>;
-    fn valid_modifier(modifier: &Self::ModKey) -> bool;
-    fn format_key(modifier: &Option<Self::ModKey>, input: &str) -> Result<String, RantError>;
+    // this weird circular bullshit is probably a code smell
+    fn modify<M: FragmentModifier<ModKey = Self::ModKey>>(
+        &self,
+        modifier: &Self::ModKey,
+        input: ModifiedFragment<M>,
+    ) -> Result<ModifiedFragment<M>, RantError>;
+    fn format_key<W: fmt::Write>(
+        modifier: &Option<Self::ModKey>,
+        input: &str,
+        writer: &mut W,
+    ) -> Result<(), RantError>;
+    #[allow(unused_variables)]
+    fn valid_modifier(modifier: &Self::ModKey) -> bool {
+        true
+    }
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone, Hash, PartialEq)]
 pub enum ModifiedFragment<M: FragmentModifier> {
     Fixed(String),
     Key {
@@ -149,7 +146,11 @@ impl<M: FragmentModifier> ModifiedFragment<M> {
     pub fn as_string(&self) -> String {
         match self {
             Self::Fixed(s) => s.clone(),
-            Self::Key { modifier, key } => M::format_key(modifier, key).unwrap(),
+            Self::Key { modifier, key } => {
+                let mut out = String::new();
+                M::format_key(modifier, key.as_str(), &mut out).unwrap();
+                out
+            }
         }
     }
     pub(crate) fn raw_key(&self) -> String {
@@ -166,10 +167,120 @@ impl<M: FragmentModifier> ModifiedFragment<M> {
             panic!("raw_modifier called on fixed ModifiedFragment")
         }
     }
+    pub(crate) fn raw_key_and_modifier(&self) -> (String, Option<M::ModKey>) {
+        if let ModifiedFragment::Key { key, modifier } = self {
+            (key.clone(), modifier.clone())
+        } else {
+            panic!("raw_key_and_modifier called on fixed ModifiedFragment")
+        }
+    }
+
     pub fn new_fixed(fixed_str: String) -> Self {
         Self::Fixed(fixed_str)
     }
     pub(crate) fn new_key(key: String, modifier: Option<M::ModKey>) -> Self {
         Self::Key { key, modifier }
+    }
+}
+
+impl<M: FragmentModifier> Display for ModifiedFragment<M> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result<(), fmt::Error> {
+        match self {
+            Self::Fixed(s) => f.write_str(s.as_str()),
+            Self::Key { modifier, key } => {
+                M::format_key(modifier, key.as_str(), f).map_err(|_| fmt::Error)
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Hash, PartialEq)]
+pub struct ModifiedFragments<M: FragmentModifier>(Vec<ModifiedFragment<M>>);
+
+impl<M: FragmentModifier> ModifiedFragments<M> {
+    pub fn new(fragments: Vec<ModifiedFragment<M>>) -> Self {
+        Self(fragments)
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn fragments_iter(&self) -> std::slice::Iter<'_, ModifiedFragment<M>> {
+        self.0.iter()
+    }
+    pub fn into_fragments(self) -> Vec<ModifiedFragment<M>> {
+        self.0
+    }
+    pub fn is_fixed(&self) -> bool {
+        self.0.iter().all(|v| v.is_fixed())
+    }
+    pub fn singleton_fixed(fixed_str: String) -> Self {
+        Self(vec![ModifiedFragment::Fixed(fixed_str)])
+    }
+    #[cfg(test)]
+    pub fn singleton_key(key_str: String, modifier: Option<M::ModKey>) -> Self {
+        Self(vec![ModifiedFragment::Key {
+            key: key_str,
+            modifier,
+        }])
+    }
+    pub fn as_string(&self) -> String {
+        let mut s = String::new();
+        self.write_to(&mut s, None).unwrap();
+        s
+    }
+    pub fn as_string_sep(&self, sep: &'static str) -> String {
+        let mut s = String::new();
+        self.write_to(&mut s, Some(sep)).unwrap();
+        s
+    }
+    pub fn write_to<W: std::fmt::Write>(
+        &self,
+        out: &mut W,
+        sep: Option<&'static str>,
+    ) -> std::fmt::Result {
+        if let Some(sep) = sep {
+            let l = self.0.len();
+            for (ix, fragment) in self.0.iter().enumerate() {
+                out.write_fmt(format_args!("{}", fragment))?;
+                if ix + 1 < l {
+                    out.write_str(sep)?;
+                }
+            }
+        } else {
+            for fragment in self.0.iter() {
+                out.write_fmt(format_args!("{}", fragment))?;
+            }
+        }
+        std::fmt::Result::Ok(())
+    }
+    pub(crate) fn keys_and_modifiers(&self) -> KeysAndModifiers<M> {
+        let mut keys_and_mods = KeysAndModifiers::new();
+        for (key, modifier) in self
+            .0
+            .iter()
+            .filter(|f| !f.is_fixed())
+            .map(ModifiedFragment::raw_key_and_modifier)
+        {
+            keys_and_mods.keys.push(key.clone());
+            if let Some(m) = modifier {
+                keys_and_mods.modifiers.push(m.clone());
+            }
+        }
+        keys_and_mods
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct KeysAndModifiers<M: FragmentModifier> {
+    pub(crate) keys: Vec<String>,
+    pub(crate) modifiers: Vec<M::ModKey>,
+}
+
+impl<M: FragmentModifier> KeysAndModifiers<M> {
+    fn new() -> Self {
+        Self {
+            keys: Vec::new(),
+            modifiers: Vec::new(),
+        }
     }
 }

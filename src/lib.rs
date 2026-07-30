@@ -4,10 +4,11 @@ use thiserror::Error;
 
 mod context;
 mod fragments;
+mod modifiers;
 mod parser;
 
 pub use context::{BasicSubContext, SubContext, TrackingSubContext};
-pub use fragments::{Fragment, Fragments};
+pub use fragments::{Fragment, FragmentModifier, Fragments, ModifiedFragment};
 
 #[derive(Error, Debug, PartialEq)]
 pub enum RantError {
@@ -17,6 +18,12 @@ pub enum RantError {
     KeyNotFoundError { key: String },
     #[error("modifier {modifier} not found")]
     ModifierNotFoundError { modifier: String },
+    #[error("tried to modify ({modifier}) key {key}")]
+    KeyModError { modifier: String, key: String },
+    #[error("modifier {modifier} may not modify {input}")]
+    IncorrectModifierError { modifier: String, input: String },
+    #[error("an error has occurred: {0}")]
+    Other(String),
 }
 
 impl Fragments {
