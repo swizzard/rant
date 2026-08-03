@@ -110,15 +110,15 @@ impl Fragments {
     }
 }
 
-pub trait FragmentModifier: fmt::Debug {
+pub trait FragmentsModifier: fmt::Debug + Clone {
     type ModKey: Clone + fmt::Debug + Display + Eq + Hash;
 
     // this weird circular bullshit is probably a code smell
-    fn modify<M: FragmentModifier<ModKey = Self::ModKey>>(
+    fn modify<M: FragmentsModifier<ModKey = Self::ModKey>>(
         &self,
         modifier: &Self::ModKey,
-        input: ModifiedFragment<M>,
-    ) -> Result<ModifiedFragment<M>, RantError>;
+        input: ModifiedFragments<M>,
+    ) -> Result<ModifiedFragments<M>, RantError>;
     fn format_key<W: fmt::Write>(
         modifier: &Option<Self::ModKey>,
         input: &str,
@@ -131,7 +131,7 @@ pub trait FragmentModifier: fmt::Debug {
 }
 
 #[derive(Debug, Clone, Hash, PartialEq)]
-pub enum ModifiedFragment<M: FragmentModifier> {
+pub enum ModifiedFragment<M: FragmentsModifier> {
     Fixed(String),
     Key {
         modifier: Option<M::ModKey>,
@@ -139,7 +139,7 @@ pub enum ModifiedFragment<M: FragmentModifier> {
     },
 }
 
-impl<M: FragmentModifier> ModifiedFragment<M> {
+impl<M: FragmentsModifier> ModifiedFragment<M> {
     pub fn is_fixed(&self) -> bool {
         matches!(&self, &Self::Fixed(_))
     }
@@ -183,7 +183,7 @@ impl<M: FragmentModifier> ModifiedFragment<M> {
     }
 }
 
-impl<M: FragmentModifier> Display for ModifiedFragment<M> {
+impl<M: FragmentsModifier> Display for ModifiedFragment<M> {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result<(), fmt::Error> {
         match self {
             Self::Fixed(s) => f.write_str(s.as_str()),
@@ -195,9 +195,9 @@ impl<M: FragmentModifier> Display for ModifiedFragment<M> {
 }
 
 #[derive(Debug, Clone, Hash, PartialEq)]
-pub struct ModifiedFragments<M: FragmentModifier>(Vec<ModifiedFragment<M>>);
+pub struct ModifiedFragments<M: FragmentsModifier>(Vec<ModifiedFragment<M>>);
 
-impl<M: FragmentModifier> ModifiedFragments<M> {
+impl<M: FragmentsModifier> ModifiedFragments<M> {
     pub fn new(fragments: Vec<ModifiedFragment<M>>) -> Self {
         Self(fragments)
     }
@@ -216,6 +216,52 @@ impl<M: FragmentModifier> ModifiedFragments<M> {
     pub fn singleton_fixed(fixed_str: String) -> Self {
         Self(vec![ModifiedFragment::Fixed(fixed_str)])
     }
+    pub(crate) fn split_first_fixed(
+        &self,
+    ) -> Option<(ModifiedFragment<M>, &[ModifiedFragment<M>])> {
+        if let Some(f) = self.0.first()
+            && f.is_fixed()
+        {
+            Some((f.clone(), self.0.get(1..).unwrap_or_default()))
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn split_last_fixed(&self) -> Option<(&[ModifiedFragment<M>], ModifiedFragment<M>)> {
+        if self.0.len() == 1 {
+            if self.0[0].is_fixed() {
+                Some((&[], self.0[0].clone()))
+            } else {
+                None
+            }
+        } else if let Some(f) = self.0.last()
+            && f.is_fixed()
+        {
+            Some((self.0.get(..1).unwrap_or_default(), f.clone()))
+        } else {
+            None
+        }
+    }
+    pub(crate) fn first_fixed(&self) -> Option<ModifiedFragment<M>> {
+        if let Some(frg) = self.0.first()
+            && frg.is_fixed()
+        {
+            Some(frg.clone())
+        } else {
+            None
+        }
+    }
+    pub(crate) fn last_fixed(&self) -> Option<ModifiedFragment<M>> {
+        if let Some(frg) = self.0.last()
+            && frg.is_fixed()
+        {
+            Some(frg.clone())
+        } else {
+            None
+        }
+    }
+
     #[cfg(test)]
     pub fn singleton_key(key_str: String, modifier: Option<M::ModKey>) -> Self {
         Self(vec![ModifiedFragment::Key {
@@ -271,12 +317,12 @@ impl<M: FragmentModifier> ModifiedFragments<M> {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct KeysAndModifiers<M: FragmentModifier> {
+pub(crate) struct KeysAndModifiers<M: FragmentsModifier> {
     pub(crate) keys: Vec<String>,
     pub(crate) modifiers: Vec<M::ModKey>,
 }
 
-impl<M: FragmentModifier> KeysAndModifiers<M> {
+impl<M: FragmentsModifier> KeysAndModifiers<M> {
     fn new() -> Self {
         Self {
             keys: Vec::new(),

@@ -8,7 +8,7 @@ mod modifiers;
 mod parser;
 
 pub use context::{BasicSubContext, SubContext, TrackingSubContext};
-pub use fragments::{Fragment, FragmentModifier, Fragments, ModifiedFragment};
+pub use fragments::{Fragment, Fragments, FragmentsModifier, ModifiedFragment};
 
 #[derive(Error, Debug, PartialEq)]
 pub enum RantError {
